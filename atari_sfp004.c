@@ -26,8 +26,6 @@
  * means here: there are no -m68881 instructions anywhere.
  */
 
-#include <math.h>
-
 #include <mint/osbind.h>
 #include <mint/cookie.h>
 
@@ -252,6 +250,64 @@ float sfp004_div(float a, float b)
     return a / b;
 }
 
+/* sqrt(x) in single precision without libm, for machines with no FPU: the
+ * significand's root built a bit at a time from shifts, adds and compares (no
+ * multiply or divide, so no libgcc call either), rounded to nearest. That is
+ * the correctly rounded result, the bits libm's sqrt(double) narrowed to a
+ * single gives. -0 and +inf are their own roots, NaN stays NaN, and any other
+ * negative gives the 68882's default NaN. */
+static float soft_sqrt(float x)
+{
+    sfp004_word w;
+    unsigned long m, q, s, r, t;
+    long e;
+
+    w.f = x;
+    e = (long)((w.u >> 23) & 0xFF);
+    m = w.u & 0x007FFFFFUL;
+    if (e == 0xFF) {                    /* NaN, or an infinity */
+        if (m == 0 && (w.u & 0x80000000UL))
+            w.u = 0x7FFFFFFFUL;         /* sqrt(-inf) */
+        return w.f;
+    }
+    if ((w.u & 0x7FFFFFFFUL) == 0)      /* +0 or -0 */
+        return x;
+    if (w.u & 0x80000000UL) {
+        w.u = 0x7FFFFFFFUL;
+        return w.f;
+    }
+    if (e == 0) {                       /* subnormal: normalise */
+        e = 1;
+        while (!(m & 0x00800000UL)) {
+            m <<= 1;
+            e--;
+        }
+    } else {
+        m |= 0x00800000UL;
+    }
+    e -= 127;
+    if (e & 1)                          /* an even exponent to halve */
+        m <<= 1;
+    e >>= 1;
+
+    /* 25 bits of root, the last one for rounding; m holds the remainder */
+    m <<= 1;
+    q = s = 0;
+    for (r = 0x01000000UL; r; r >>= 1) {
+        t = s + r;
+        if (t <= m) {
+            s = t + r;
+            m -= t;
+            q += r;
+        }
+        m <<= 1;
+    }
+    if (m)                              /* inexact: up if the round bit is */
+        q += q & 1;                     /* set, a root never being a tie   */
+    w.u = (q >> 1) + 0x3F000000UL + ((unsigned long)e << 23);
+    return w.f;
+}
+
 /* Monadic FSQRT: FP0 = sqrt(x), single precision, on the 68882. Same dialog as
  * a dyadic op minus the FP0 preload — FSQRT.S takes its source from memory. */
 float sfp004_sqrt(float x)
@@ -259,7 +315,7 @@ float sfp004_sqrt(float x)
     sfp004_word wx, wr;
 
     if (!s_fpu_available)
-        return (float)sqrt((double)x); /* libm has sqrt(double), not sqrtf */
+        return soft_sqrt(x);
 
     wx.f = x;
     sfp004_reset();                          /* known idle state   */

@@ -55,10 +55,11 @@ float sfp004_sub(float a, float b);
 float sfp004_mul(float a, float b);
 float sfp004_div(float a, float b);
 
-/* Single-precision square root: one FSQRT on the 68882 when available, else
- * sqrt() (libm soft-float). This is where the coprocessor earns its keep — a
- * transcendental is one FPU instruction but hundreds of cycles in software.
- * NOTE: the fallback pulls in libm (sqrt), so link with -lm where there's no FPU. */
+/* Single-precision square root: one FSQRT on the 68882 when available, else an
+ * integer square root of the library's own, correctly rounded - the bits libm's
+ * sqrt() gives, with no libm, so the library links with libcmini too. This is
+ * where the coprocessor earns its keep — a transcendental is one FPU instruction
+ * but hundreds of cycles in software. */
 float sfp004_sqrt(float x);
 
 /* 16.16 fixed-point divide on the 68882, bit-exact (truncate toward zero) with an

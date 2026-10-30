@@ -33,7 +33,7 @@ libsfp004.a: atari_sfp004.c atari_sfp004.h
 	$(AR) rcs libsfp004.a atari_sfp004.o
 
 ## Standalone correctness + benchmark apps (.TOS).
-## -lm: the sqrt fallback pulls in libm (the toolchain has sqrt, not sqrtf).
+## -lm: the tests' own sqrt references and baseline; the library needs no libm.
 tests: tests/FPUTEST.TOS tests/FPUBENCH.TOS
 
 ## On a Mega STE they run at 8 MHz, 16 MHz and 16 MHz with cache, using the

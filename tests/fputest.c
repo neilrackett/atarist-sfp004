@@ -12,11 +12,13 @@
  *   fpu = sfp004_<op>(a, b)   dispatched to the 68882 when one is detected,
  *                               otherwise the C-operator soft-float fallback;
  *   ref = a <op> b              always the C-operator soft-float result (this
- *                               app is built for the 68000, so it has no FPU).
+ *                               app is built for the 68000, so it has no FPU);
+ *                               for SQRT, libm's sqrt(double) narrowed.
  *
- * With no FPU present both paths are the same soft-float code, so every case
- * PASSes — that confirms detection, wiring and the fallback are sound, and the
- * harness itself works. On a machine with the memory-mapped 68882 (SFP004-style,
+ * With no FPU present the arithmetic takes the same soft-float code both ways,
+ * so those cases PASS — that confirms detection, wiring and the fallback are
+ * sound, and the harness itself works. SQRT's fallback is the library's own
+ * integer root, so its cases check that against libm. On a machine with the memory-mapped 68882 (SFP004-style,
  * and SFP004_CIR_BASE/offsets matching the GAL decode in atari_sfp004.c),
  * `fpu` comes from the coprocessor and the comparison becomes a real
  * hardware-vs-soft-float check.
@@ -27,13 +29,14 @@
  * Build (from repo root):
  *   make -C tests fputest      -> tests/FPUTEST.TOS
  */
+#include <math.h>
 #include <mint/osbind.h>
 #include <stdio.h>
 
 #include "atari_sfp004.h"
 #include "atari_megaste.h"
 
-enum { OP_ADD, OP_SUB, OP_MUL, OP_DIV };
+enum { OP_ADD, OP_SUB, OP_MUL, OP_DIV, OP_SQRT };
 
 typedef struct {
     const char *name;
@@ -43,7 +46,8 @@ typedef struct {
 } fpu_case;
 
 /* Spread of cases: whole numbers, fractions that round, negatives, a large
- * magnitude, and the classic 0.1+0.2. */
+ * magnitude, and the classic 0.1+0.2; square roots exact and rounded, of a
+ * subnormal and of the largest single. */
 static const fpu_case s_cases[] = {
     { "ADD 3.5+2.0",    OP_ADD,    3.5f,    2.0f },
     { "SUB 10-7.25",    OP_SUB,   10.0f,    7.25f },
@@ -53,6 +57,11 @@ static const fpu_case s_cases[] = {
     { "MUL 1234.5*6.78",OP_MUL, 1234.5f,    6.78f },
     { "ADD 0.1+0.2",    OP_ADD,    0.1f,    0.2f },
     { "DIV 355/113",    OP_DIV,  355.0f,  113.0f },
+    { "SQRT 6.25",      OP_SQRT,   6.25f,   0.0f },
+    { "SQRT 2",         OP_SQRT,   2.0f,    0.0f },
+    { "SQRT 0.1",       OP_SQRT,   0.1f,    0.0f },
+    { "SQRT 1e-40",     OP_SQRT,   1e-40f,  0.0f },
+    { "SQRT 3.4e38",    OP_SQRT, 3.4e38f,   0.0f },
 };
 #define NUM_CASES ((int)(sizeof(s_cases) / sizeof(s_cases[0])))
 
@@ -107,7 +116,8 @@ static float run_dispatch(int op, float a, float b)
         case OP_ADD: return sfp004_add(a, b);
         case OP_SUB: return sfp004_sub(a, b);
         case OP_MUL: return sfp004_mul(a, b);
-        default:     return sfp004_div(a, b);
+        case OP_DIV: return sfp004_div(a, b);
+        default:     return sfp004_sqrt(a);
     }
 }
 
@@ -119,7 +129,8 @@ static float __attribute__((noinline)) run_ref(int op, float a, float b)
         case OP_ADD: return a + b;
         case OP_SUB: return a - b;
         case OP_MUL: return a * b;
-        default:     return a / b;
+        case OP_DIV: return a / b;
+        default:     return (float)sqrt((double)a);
     }
 }
 

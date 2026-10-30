@@ -35,8 +35,9 @@ This library:
 - **Dispatches** single-precision `add`/`sub`/`mul`/`div`/`sqrt` and a 16.16
   fixed-point divide to the FPU through the memory-mapped CIR, in hand-written
   inline asm;
-- **Falls back** transparently to soft-float (libgcc / libm) when no FPU is
-  present, so the same binary runs everywhere.
+- **Falls back** transparently to soft-float (libgcc, and an integer square
+  root of its own) when no FPU is present, so the same binary runs everywhere.
+  It needs no libm, so it links with libcmini as well as MintLib.
 
 Build everything `-msoft-float` (the toolchain default for the 68000) — never
 `-m68881`.
@@ -57,6 +58,11 @@ hardware (e.g. a Mega STE with a 68882 installed) it still beats soft-float:
 `sqrt` (and any transcendental) is the big win — one FPU instruction versus
 hundreds of cycles in software. `FixedDiv` matters because it's the hot divide in
 fixed-point renderers like Doom.
+
+Without an FPU, `sfp004_sqrt` no longer calls libm: its integer square root
+gives the same bits as libm's (checked for every single-precision input) about
+14× faster, 0.36ms a call against 5.2ms on a plain 8 MHz ST in Hatari. So the
+68882's lead over the library's own fallback is that much smaller than the table's.
 
 ## API
 
@@ -85,9 +91,11 @@ reads the cookie and is safe from user mode, but the **dispatch entry points mus
 be called in supervisor mode**. Either ensure you're in supervisor (`Super()`),
 or use the arm/active gate for code that can't manage its own mode (see below).
 
-### `-lm`
+### No libm
 
-`sfp004_sqrt`'s fallback uses `sqrt()`, so link with `-lm` on machines without an FPU.
+The library needs nothing from libm, so it links with libcmini as well as
+MintLib. (The tests link `-lm` for their own references: FPUTEST checks
+`sfp004_sqrt` against libm's `sqrt`, and FPUBENCH times the two.)
 
 ## Usage
 
@@ -155,7 +163,7 @@ make clean
 ```
 
 Or just drop `atari_sfp004.c` / `atari_sfp004.h` straight into your project and
-compile them with your own build (`-msoft-float`, link `-lm`).
+compile them with your own build (`-msoft-float`).
 
 ## Tests
 
